@@ -1,0 +1,93 @@
+{
+ "PARSEC log age range": [
+  7.409999847412109,
+  10.109999656677246
+ ],
+ "PARSEC node offset": 0.0,
+ "PARSEC largest change in physical values": {
+  "logTe": 0.0,
+  "logL": 0.0,
+  "logg": 0.0,
+  "logMcur": 0.0,
+  "logMini": 0.0,
+  "logdMini": 0.0
+ },
+ "PARSEC largest change in DECam magnitudes": 0.0,
+ "PARSEC finite": true,
+ "PARSEC minus MIST colors, main sequence, [M/H]=0.0": {
+  "Gaia_G_EDR3": {
+   "n": 27200,
+   "median": -3.5,
+   "med_abs": 11.21,
+   "p95_abs": 164.37
+  },
+  "Gaia_BP_EDR3": {
+   "n": 27200,
+   "median": 15.4,
+   "med_abs": 35.74,
+   "p95_abs": 562.66
+  },
+  "Gaia_RP_EDR3": {
+   "n": 27200,
+   "median": -23.34,
+   "med_abs": 23.36,
+   "p95_abs": 152.07
+  },
+  "2MASS_J": {
+   "n": 27200,
+   "median": -36.57,
+   "med_abs": 38.02,
+   "p95_abs": 56.6
+  },
+  "2MASS_H": {
+   "n": 27200,
+   "median": -12.63,
+   "med_abs": 19.4,
+   "p95_abs": 180.46
+  },
+  "2MASS_Ks": {
+   "n": 27200,
+   "median": -23.8,
+   "med_abs": 26.34,
+   "p95_abs": 153.07
+  }
+ },
+ "PARSEC minus MIST colors, giant branch, [M/H]=0.0": {
+  "Gaia_G_EDR3": {
+   "n": 27200,
+   "median": 17.73,
+   "med_abs": 17.73,
+   "p95_abs": 54.66
+  },
+  "Gaia_BP_EDR3": {
+   "n": 27200,
+   "median": 40.85,
+   "med_abs": 40.85,
+   "p95_abs": 155.63
+  },
+  "Gaia_RP_EDR3": {
+   "n": 27200,
+   "median": -5.45,
+   "med_abs": 5.95,
+   "p95_abs": 11.34
+  },
+  "2MASS_J": {
+   "n": 27200,
+   "median": -38.79,
+   "med_abs": 38.79,
+   "p95_abs": 70.41
+  },
+  "2MASS_H": {
+   "n": 27200,
+   "median": -10.59,
+   "med_abs": 30.0,
+   "p95_abs": 33.91
+  },
+  "2MASS_Ks": {
+   "n": 27200,
+   "median": -30.48,
+   "med_abs": 30.48,
+   "p95_abs": 42.5
+  }
+ }
+}

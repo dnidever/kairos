@@ -237,9 +237,9 @@ and selection limits. It has to be ported to JAX. popjax's binned two-band diagr
 | Piece | Have | Need |
 |---|---|---|
 | Isochrones | popjax MIST v1.2 grid (0.02 dex in age), differentiable | Native EEP per point (initial mass is already stored); the correction layer |
-| Color tables | DECam (MIST v1 and v2) | MIST's combined table, which lists Gaia and 2MASS |
+| Color tables | DECam, Gaia EDR3 and 2MASS (MIST v1; `grids/README.md`) | - |
 | α-enhancement | v2.5 DECam isochrones on Tempest, not unpacked | v2.5 tracks ([α/Fe] −0.2 to +0.6; listed for download) |
-| PARSEC | Chronos grid with Gaia, 2MASS, DECam | A finer grid in Gaia and 2MASS; the current 0.12 dex age step is too coarse |
+| PARSEC | 0.02 dex grid in Gaia EDR3, 2MASS and DECam, log age 7.41-10.11 (`grids/README.md`) | Log age 10.13, for globulars |
 | Likelihood | Chronos (NumPy) | JAX port |
 | Open clusters | – | DR4 member lists (Hunt et al. 2026, public) |
 | Globulars | EDR3 catalogs and member lists; APOGEE metallicities | DR4 versions |
