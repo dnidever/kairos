@@ -28,6 +28,19 @@ def test_star_lnlike():
         assert abs(ln - np.log(0.9 * p + 0.1 * np.exp(-5.0))) < 1e-4, (ln, np.log(0.9 * p + 0.1 * np.exp(-5.0)))
 
 
+def test_gray_scatter():
+    """The ``tau`` term equals an average over distance shifts common to all bands."""
+    rng = np.random.default_rng(5)
+    m = np.cumsum(rng.uniform(0.05, 0.2, (12, 4)), 0) + 10
+    w = np.log(np.full(11, 1 / 11))
+    x, sig, tau = m[5] + rng.normal(size=4) * 0.03, np.full(4, 0.03), 0.04
+    d = np.linspace(-6, 6, 601) * tau
+    p = np.exp(-0.5 * (d / tau) ** 2)
+    f = [np.exp(float(ks.star_lnlike(x + k, sig, m, w, 0.0, -np.inf, -5.0))) for k in d]
+    direct = np.log(np.sum(p * np.array(f)) / p.sum())
+    assert abs(direct - float(ks.star_lnlike(x, sig, m, w, 0.0, -np.inf, -5.0, tau))) < 1e-3
+
+
 def test_model(a):
     """Zero correction returns the base; basis sums to 1; gradient matches differences."""
     rng = np.random.default_rng(2)
@@ -74,5 +87,6 @@ if __name__ == "__main__":
         ap.add_argument("--" + k)
     a = ap.parse_args()
     test_star_lnlike(); print("likelihood integral ok")
+    test_gray_scatter(); print("distance scatter ok")
     test_mh_penalty(); print("[M/H] penalty ok")
     test_model(a); print("model and gradients ok")

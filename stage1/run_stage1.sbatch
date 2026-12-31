@@ -1,0 +1,17 @@
+#!/bin/bash
+#SBATCH -J kairos-s1
+#SBATCH -A group-davidnidever
+#SBATCH -p unsafe
+#SBATCH --requeue
+#SBATCH -c 4
+#SBATCH --mem=16G
+#SBATCH -t 06:00:00
+#SBATCH -o /home/group/davidnidever/kairos/logs/%x-%A_%a.out
+# Stage 1 fits: one line of the task list per array task.  Restartable (finished outputs are skipped).
+# LIST=tasks.txt sbatch --array=1-N run_stage1.sbatch
+set -uo pipefail
+S=/home/group/davidnidever/kairos; P=/home/group/davidnidever/popjax
+export PYTHONNOUSERSITE=1 PYTHONPATH=$S/stage1:$S/mock3:$HOME/projects/dlnpyutils JAX_PLATFORMS=cpu
+read -ra T <<< "$(sed -n "${SLURM_ARRAY_TASK_ID}p" "$LIST")"
+$P/env/bin/python $S/stage1/fit_clusters.py "${T[@]}" --root $S/clusters --mist $P/work_tracks/mist_v12_eepgrid_d002.npz \
+  --parsec $S/grids/parsec_gaia2mass.npz --bc $S/grids/bc_gaia2mass.npz --outdir $S/out_stage1 --verbose

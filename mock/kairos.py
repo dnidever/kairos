@@ -113,6 +113,8 @@ class Isochrones:
     native_mags : bool
         If True use the magnitudes stored in the grid; if False compute them
         from the BC table.
+    min_logage : float
+        Youngest log10 age (yr) kept from the grid.
 
     Notes
     -----
@@ -121,12 +123,12 @@ class Isochrones:
     tables.
     """
 
-    def __init__(self, grid, bct, version="none", native_mags=True):
+    def __init__(self, grid, bct, version="none", native_mags=True, min_logage=7.95):
         self.version, self.native = version, native_mags
         self.q = {k: i for i, k in enumerate(grid.quantities)}
         # Double precision, RGB tip and below, and only the ages used here.
         self.bct = type(bct)(bct.logteff, bct.logg, bct.feh, bct.av, bct.bc, bct.bands, dtype=jnp.float64)
-        ok = np.array(grid.logage) >= 7.95
+        ok = np.array(grid.logage) >= min_logage
         self.grid = type(grid)(np.array(grid.logage)[ok], grid.mh, np.array(grid.values)[ok][:, :, :E_TIP + 1],
                                grid.quantities, None if grid.mags is None else np.array(grid.mags)[ok][:, :, :E_TIP + 1],
                                grid.magnames, dtype=jnp.float64)
@@ -291,7 +293,7 @@ def segment_lnp(a, logw, lndet):
             - 0.5 * (a.shape[1] - 1) * np.log(2 * np.pi) - lndet)
 
 
-def star_lnlike(x, sig, mags, logw, lnfc, lnfb, lnbkg):
+def star_lnlike(x, sig, mags, logw, lnfc, lnfb, lnbkg, tau=0.0):
     """Log likelihood of one star, integrating exactly along the isochrone.
 
     Between neighboring EEPs the model is a straight segment in magnitude
@@ -310,6 +312,9 @@ def star_lnlike(x, sig, mags, logw, lnfc, lnfb, lnbkg):
         log member fraction and log field fraction.
     lnbkg : float
         log density of field stars (mag^-nband).
+    tau : float, optional
+        Scatter (mag) common to all bands, from the star's uncertain distance
+        within its cluster.
 
     Returns
     -------
@@ -318,10 +323,11 @@ def star_lnlike(x, sig, mags, logw, lnfc, lnfb, lnbkg):
     """
     if mags.ndim == 2:
         mags, logw = mags[None], logw[None]
-    ln = segment_lnp((mags[0] - x) / sig, logw[0], jnp.sum(jnp.log(sig)))
+    c = jnp.linalg.cholesky(jnp.diag(sig**2) + tau**2)
+    ln = segment_lnp((mags[0] - x) @ jnp.linalg.inv(c).T, logw[0], jnp.sum(jnp.log(jnp.diag(c))))
     if len(mags) > 1:
         # Binary curves: errors plus a gray scatter shared by all bands
-        c = jnp.linalg.cholesky(jnp.diag(sig**2) + TAUBIN**2)
+        c = jnp.linalg.cholesky(jnp.diag(sig**2) + TAUBIN**2 + tau**2)
         a = (mags[1:] - x) @ jnp.linalg.inv(c).T
         lb = jax.vmap(segment_lnp, (0, 0, None))(a, logw[1:], jnp.sum(jnp.log(jnp.diag(c))))
         ln = jnp.concatenate([ln, lb.ravel()])
@@ -361,7 +367,8 @@ class JointFit:
     clusters : list of dict
         Each has ``x`` and ``sig`` (nstar, nband), ``maglim``, ``lnbkg``,
         ``prior`` (NPHI,) and ``psig`` (NPHI,): prior centers and widths of
-        phi.  Optional ``w``: weight of the cluster's log likelihood.
+        phi.  Optional ``w``: weight of the cluster's log likelihood, and
+        ``tau`` (nstar,): distance scatter (mag).  ``lnbkg`` may be per star.
     prior_scale : float, optional
         Passed to :meth:`Isochrones.prior`.
     amp_scale : float, optional
@@ -397,16 +404,16 @@ class JointFit:
         m = m + par[1] + par[3] * jnp.asarray(self.iso.rext)
         return m, segment_logw(m, lw, maglim)
 
-    def _stars(self, z, lf, x, sig, lnbkg):
+    def _stars(self, z, lf, x, sig, lnbkg, tau):
         """Per-star log likelihoods; lf is the logit of the member fraction."""
-        return jax.vmap(lambda a, b: star_lnlike(a, b, z[0], z[1], jax.nn.log_sigmoid(lf), jax.nn.log_sigmoid(-lf),
-                                                 lnbkg))(x, sig)
+        return jax.vmap(lambda a, b, c, t: star_lnlike(a, b, z[0], z[1], jax.nn.log_sigmoid(lf), jax.nn.log_sigmoid(-lf),
+                                                       c, t))(x, sig, lnbkg, tau)
 
-    def _lnl(self, par, x, sig, mask, maglim, lnbkg):
+    def _lnl(self, par, x, sig, mask, maglim, lnbkg, tau):
         """Total log likelihood of one cluster."""
-        return jnp.sum(mask * self._stars(self._z(par, maglim), par[4], x, sig, lnbkg))
+        return jnp.sum(mask * self._stars(self._z(par, maglim), par[4], x, sig, lnbkg, tau))
 
-    def _scores(self, par, x, sig, mask, maglim, lnbkg, theta=None):
+    def _scores(self, par, x, sig, mask, maglim, lnbkg, tau, theta=None):
         """Log likelihood, gradient and two curvature matrices of one cluster.
 
         Returns the log likelihood, its gradient, the outer product of the
@@ -422,12 +429,12 @@ class JointFit:
         z = full(par)
         jz = jax.jacfwd(full)(par)
 
-        def one(a, b):
+        def one(a, b, c, t):
             """Value and gradient for one star with respect to (z, lf)."""
-            f = lambda zz, lf: star_lnlike(a, b, zz[0], zz[1], jax.nn.log_sigmoid(lf), jax.nn.log_sigmoid(-lf), lnbkg)
+            f = lambda zz, lf: star_lnlike(a, b, zz[0], zz[1], jax.nn.log_sigmoid(lf), jax.nn.log_sigmoid(-lf), c, t)
             return jax.value_and_grad(f, (0, 1))(z, par[4])
 
-        v, ((gm, gw), gf) = jax.vmap(one)(x, sig)
+        v, ((gm, gw), gf) = jax.vmap(one)(x, sig, lnbkg, tau)
         n = x.shape[0]
         npar, nb = len(par), x.shape[1]
         s = gm.reshape(n, -1) @ jz[0].reshape(-1, npar) + gw.reshape(n, -1) @ jz[1].reshape(-1, npar)
@@ -450,7 +457,9 @@ class JointFit:
         n, nb = c["x"].shape
         x, s, k = np.full((self.nmax, nb), 15.0), np.full((self.nmax, nb), 0.1), np.zeros(self.nmax)
         x[:n], s[:n], k[:n] = c["x"], np.sqrt(c["sig"] ** 2 + floor**2), c.get("w", 1.0)
-        return x, s, k, c["maglim"], c["lnbkg"]
+        b, t = np.zeros(self.nmax), np.zeros(self.nmax)
+        b[:n], t[:n] = c["lnbkg"], c.get("tau", 0.0)
+        return x, s, k, c["maglim"], b, t
 
     def clip(self, phi):
         """Keep phi inside the grid (log age and [M/H]) and the logit finite."""
@@ -636,6 +645,13 @@ class JointFit:
         phi, nmoved = phi.copy(), 0
         for i in range(len(self.cl)):
             f1 = self.single(i)
+            if self.mean_sig:
+                # The penalty on the common [M/H] offset links the clusters.  Hold [M/H] here, so that a
+                # move that helps this cluster cannot make the joint fit worse; the refit frees it again.
+                c = f1.cl[0]
+                pr, ps = c["prior"].copy(), c["psig"].copy()
+                pr[2], ps[2] = phi[i, 2], 1e-4
+                f1.cl = [dict(c, prior=pr, psig=ps)]
             best, fbest = phi[i], f1.objective(phi[i:i + 1], theta, MODEL_FLOOR)
             prof = np.zeros(len(ages))
             for j, a in enumerate(ages):
@@ -697,11 +713,16 @@ class JointFit:
             phi, theta, info = self.solve(phi, theta, free_theta=free_theta, verbose=verbose)
         moved = []
         for _ in range(rounds):
+            phi0 = phi
             phi, n = self.rescan(phi, theta)
             moved.append(n)
             if verbose:
                 print("rescan moved", n, "objective before", round(info["objective"], 1), flush=True)
             if n == 0:
                 break
+            old = phi0, theta, info
             phi, theta, info = self.solve(phi, theta, floors=(MODEL_FLOOR,), free_theta=free_theta, verbose=verbose)
+            if info["objective"] > old[2]["objective"]:
+                phi, theta, info = old
+                break
         return phi, theta, dict(info, moved=moved)
