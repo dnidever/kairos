@@ -244,6 +244,9 @@ and selection limits. It has to be ported to JAX. popjax's binned two-band diagr
 | Open clusters | – | DR4 member lists (Hunt et al. 2026, public) |
 | Globulars | EDR3 catalogs and member lists; APOGEE metallicities | DR4 versions |
 
+**Metallicity scale:** corrected APOGEE DR17 giants are the reference, and other surveys are tied to it through shared
+clusters. Offsets, trend tests and the cluster list are in `clusters/README.md`.
+
 ## 7. Stages
 
 **Stage 0: mock test (go/no-go).** Generate clusters from MIST and fit them with PARSEC plus the correction, so the
