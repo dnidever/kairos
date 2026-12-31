@@ -81,6 +81,19 @@ def test_mh_penalty():
         assert abs(num - g[i]) < 1e-4 * max(1, abs(num))
 
 
+def test_color_terms(a):
+    """The band terms of version B change colors but not the mean magnitude."""
+    iso = ks.Isochrones(EEPGrid.load(a.mist), BCTable.load(a.bc), "B", native_mags=False)
+    t = np.zeros(iso.ntheta)
+    base = np.array(iso(9.5, 0.0, t)[0])
+    t[2 * ks.NCURVE:] = np.random.default_rng(3).normal(0, 0.03, iso.ntheta - 2 * ks.NCURVE)
+    d = np.array(iso(9.5, 0.0, t)[0]) - base
+    assert np.abs(d.mean(1)).max() < 1e-10 and np.abs(d).max() > 0.01
+    # An offset equal in all bands does nothing
+    t[2 * ks.NCURVE:] = 0.05
+    assert np.abs(np.array(iso(9.5, 0.0, t)[0]) - base).max() < 1e-10
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     for k in ("mist", "parsec", "bc"):
@@ -90,3 +103,4 @@ if __name__ == "__main__":
     test_gray_scatter(); print("distance scatter ok")
     test_mh_penalty(); print("[M/H] penalty ok")
     test_model(a); print("model and gradients ok")
+    test_color_terms(a); print("color terms ok")

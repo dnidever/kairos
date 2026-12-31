@@ -5,6 +5,7 @@ Data are on Tempest in `/home/group/davidnidever/kairos/clusters/`. Members come
 | Script | Purpose |
 |---|---|
 | `get_photometry.py`, `check_members.py` | Gaia DR4 and 2MASS data for the six clusters, and checks |
+| `add_clusters.py` | The 11 added clusters: members and DR4 values from CCATS, DR3 magnitudes and 2MASS from the NOIRLab Data Lab |
 | `get_apogee.py` | APOGEE DR17 parameters for Gaia-selected members of the OCCAM clusters |
 | `apogee_trend.py` | [Fe/H] offset with star type, shared by all clusters |
 | `apogee_holdout.py` | The same correction tested on clusters left out of it |

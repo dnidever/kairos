@@ -11,7 +11,7 @@
 # LIST=tasks.txt sbatch --array=1-N run_stage1.sbatch
 set -uo pipefail
 S=/home/group/davidnidever/kairos; P=/home/group/davidnidever/popjax
-export PYTHONNOUSERSITE=1 PYTHONPATH=$S/stage1:$S/mock3:$HOME/projects/dlnpyutils JAX_PLATFORMS=cpu
+export PYTHONNOUSERSITE=1 PYTHONPATH=$S/stage1:$S/${SOLVER:-mock4}:$HOME/projects/dlnpyutils JAX_PLATFORMS=cpu
 read -ra T <<< "$(sed -n "${SLURM_ARRAY_TASK_ID}p" "$LIST")"
-$P/env/bin/python $S/stage1/fit_clusters.py "${T[@]}" --root $S/clusters --mist $P/work_tracks/mist_v12_eepgrid_d002.npz \
-  --parsec $S/grids/parsec_gaia2mass.npz --bc $S/grids/bc_gaia2mass.npz --outdir $S/out_stage1 --verbose
+$P/env/bin/python $S/stage1/fit_clusters.py "${T[@]}" --root $S/${ROOT:-clusters17} --mist $P/work_tracks/mist_v12_eepgrid_d002.npz \
+  --parsec $S/grids/parsec_gaia2mass.npz --bc $S/grids/bc_gaia2mass.npz --outdir $S/${OUT:-out_stage1} --verbose ${ARGS:-}

@@ -50,6 +50,10 @@ shared form is incomplete.
 2. Recompute gravity so the star stays self-consistent: `logg' = logg + 4 ΔlogTeff − ΔlogL`
 3. Convert to magnitudes with the BC tables at (Teff', logg', composition), then add δBC per band.
 
+δBC is quadratic in log Teff, separately for dwarfs and giants, and **averages to zero over the fitted bands** (since 2026-12-31).
+It allows for errors in the synthetic spectra or passbands, but a shift common to all bands has to go into ΔlogL. Without this
+rule, δBC reached 0.1-0.3 mag for cool dwarfs, much of it common to all bands. δBC does not carry over to other filters.
+
 - One ΔTeff curve predicts the offsets in *every* band, including bands not used in the fit.
 - It can be checked against spectroscopic Teff and eclipsing-binary radii.
 - It assumes the misfit is mostly a temperature or luminosity error. If it is really a color-table error, B will fit
@@ -212,6 +216,18 @@ own, and this ladder would be its starting point.
 Nearby open clusters define the correction near solar metallicity. Only the nearest globulars extend it. The DR4
 systematic still has to be taken from the DR4 astrometry papers; 10 µas is a placeholder based on EDR3.
 
+### Next step for B: measured masses and luminosities (proposed 2026-12-31)
+Cluster photometry says little directly about mass, so B cannot easily tell a wrong luminosity at fixed mass from a star of
+another mass on the same isochrone. Stars with measured masses can.
+- **Data:** eclipsing binaries, and wide astrometric binaries at low mass. Close eclipsing pairs can be inflated and cooler
+  because of magnetic activity.
+- **Extra term in the joint fit:** compare each star's mass, luminosity and [Fe/H] with the corrected model at that mass, with its
+  age free within limits. Below about 0.7 Msun age hardly matters. Binaries in the fitted clusters share the cluster's age and
+  [Fe/H], so they are the best cases.
+- **No double counting:** a binary that also sets a cluster's independent age must not enter twice.
+- **Conflict to settle:** B keeps the initial masses and ages of the base model. A luminosity change at fixed mass also implies
+  different lifetimes, which B ignores.
+
 ## 5. Fitting method
 - **Structure:** shared parameters in an outer loop, per-cluster parameters in an inner loop. Each cluster's
   contribution can run in parallel.
@@ -369,6 +385,14 @@ ages spread over the full age range.
 **Limits:** DECam griz only; fake clusters; field level and binaries follow the same simple form in data and fit; no
 rotation, differential reddening, [α/Fe] or horizontal branch; known ages have random errors only. Total for all mock
 work: 1,556 core-hours.
+
+### Stage 1 results, six clusters (2026-12-31)
+
+Tables are in `stage1/README.md`. Both versions predict held-out clusters much better than uncorrected isochrones, and tie on that
+measure. A does better on held-out ages, mostly because B misses the Pleiades when it has to extrapolate. Neither settles the age
+scale: corrected PARSEC and MIST ages still differ by 0.07-0.09 dex, and corrected MIST ages agree less well with the independent
+ages than uncorrected ones. **A stays the main version and B the check.** Two things are needed next: more clusters, so that the
+youngest and oldest are not extrapolated, and a decision on how strongly the independent ages should count.
 
 ## 8. Relation to other projects
 - **SEMA:** its T(τ) results change both the BCs and the surface boundary condition that sets RGB Teff. If ΔTeff on the

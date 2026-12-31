@@ -1,19 +1,20 @@
 #!/usr/bin/env python
-"""Stage 1: fit six nearby open clusters with a shared isochrone correction.
+"""Stage 1: fit nearby open clusters with a shared isochrone correction.
 
 The data come from prepare_clusters.py.
 
-One cluster can be held out.  The correction then comes from the other five and is kept fixed
+One cluster can be held out.  The correction then comes from the others and is kept fixed
 while the held-out cluster is fitted with its age free, which tests the prediction.
 
 Usage: fit_clusters.py BASE VERSION AGES HOLD [options]
     BASE     parsec or mist
     VERSION  none, A (magnitude offsets) or B (shifts in Teff and L)
-    AGES     free; li (lithium ages of Pleiades and Hyades); all (binaries too)
+    AGES     free; li (lithium ages only); all (binaries too)
     HOLD     cluster name without spaces, or full
 """
 
 import argparse
+import glob
 import json
 import os
 import time
@@ -58,6 +59,108 @@ def residuals(iso, c, phi, theta):
     return np.where(c["sig"] < MISSING, d[i, j], np.nan), np.round(k[j]).astype(int), chi2[i, j]
 
 
+def starts(dirs, base, version, hold, names):
+    """Solutions of sibling fits, to be used as starting points.
+
+    Parameters
+    ----------
+    dirs : list of str
+        Directories with finished fits.
+    base, version, hold : str
+        Models and held-out cluster of this fit.  Fits of the same models with any set of ages
+        and parallaxes are used, if they hold out the same cluster or none.
+    names : list of str
+        Clusters needed, in order.
+
+    Returns
+    -------
+    list of (str, dict, ndarray)
+        Label, phi of every cluster in the fit, and theta.
+    """
+    out = []
+    for d in dirs:
+        for f in sorted(glob.glob(f"{d}/{base}_{version}_*.json")):
+            tag = os.path.basename(f)[:-5]
+            if tag.split("_")[3] not in (hold, "full"):
+                continue
+            phi = {c["name"]: np.array(c["phi"]) for c in json.load(open(f))["clusters"]}
+            theta = np.load(f[:-5] + ".npz")["theta"]
+            if all(n in phi for n in names):
+                out.append((os.path.basename(d) + "/" + tag, phi, theta))
+    return out
+
+
+def best_fit(fit, first, cand, names, free_theta, verbose=False):
+    """Refit from several starting points and keep the lowest objective.
+
+    Parameters
+    ----------
+    fit : kairos.JointFit
+        Fit to run.
+    first : tuple or None
+        A finished (phi, theta, info) to compare with.
+    cand : list
+        Output of ``starts``.
+    names : list of str
+        Clusters of the fit, in order.
+    free_theta : bool
+        Fit the correction too.  If False, theta of ``first`` is used for every start.
+    verbose : bool
+        Print progress.
+
+    Returns
+    -------
+    phi, theta, info
+        As :meth:`kairos.JointFit.fit`; ``info`` also has ``tried``, the objective of each start.
+    """
+    best, tried = first, [] if first is None else [("scratch", first[2]["objective"])]
+    for label, p, t in cand:
+        phi, theta = fit.clip(np.array([p[n] for n in names])), t if free_theta else first[1]
+        kw = dict(floors=(ks.MODEL_FLOOR,), free_theta=free_theta, tol=0.01, maxiter=60)
+        phi, theta, info = fit.solve(phi, theta, **kw)
+        for _ in range(3):
+            q, n = fit.rescan(phi, theta)
+            if n == 0:
+                break
+            new = fit.solve(q, theta, **kw)
+            if new[2]["objective"] >= info["objective"]:
+                break
+            phi, theta, info = new
+        tried.append((label, info["objective"]))
+        if verbose:
+            print("start %-45s objective %.2f" % tried[-1], flush=True)
+        if best is None or info["objective"] < best[2]["objective"]:
+            best = phi, theta, dict(info, moved=[])
+    return best[0], best[1], dict(best[2], tried=tried)
+
+
+def read_moves(d, tag, full, gain=1.0):
+    """Better solutions found by deep_scan.py for the clusters of one fit.
+
+    Parameters
+    ----------
+    d : str
+        Directory with the output of deep_scan.py.
+    tag, full : str
+        Name of this fit, and of the fit of the same models with no cluster held out.  The
+        latter fills in clusters that were not searched in this fit.
+    gain : float
+        Smallest improvement of the objective to use.
+
+    Returns
+    -------
+    dict
+        phi for every cluster that has a better solution.
+    """
+    out = {}
+    for t in (full, tag):
+        for f in glob.glob(f"{d}/{t}_*.json"):
+            r = json.load(open(f))
+            if r["tag"] == t and r["gain"] > gain:
+                out[r["name"]] = np.array(r["phi"])
+    return out
+
+
 def main():
     """Run one fit and write a JSON summary and an NPZ file (skipped if they exist)."""
     ap = argparse.ArgumentParser()
@@ -68,11 +171,14 @@ def main():
     for k in ("root", "mist", "parsec", "bc", "outdir"):
         ap.add_argument("--" + k, required=True)
     ap.add_argument("--raw-parallax", action="store_true", help="leave out Gaia's tentative parallax correction")
+    ap.add_argument("--starts", nargs="+", default=[], help="directories of finished fits to use as starting points")
+    ap.add_argument("--resume", help="directory with an earlier run of this same fit, to be improved with --moves")
+    ap.add_argument("--moves", help="directory with better cluster solutions from deep_scan.py")
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
     t0 = time.time()
-    names = list(CLUSTERS)
     d = np.load(f"{a.root}/stage1_{'raw' if a.raw_parallax else 'corrected'}.npz")
+    names = list(dict.fromkeys(k.split("|")[0] for k in d.files))         # the clusters prepared under this root
     cl = [{k.split("|")[1]: (d[k][()] if d[k].ndim == 0 else d[k]) for k in d.files if k.startswith(n + "|")} for n in names]
     tag = "_".join([a.base, a.version, a.ages, a.hold.replace(" ", "")]) + ("_rawplx" if a.raw_parallax else "")
     fn = os.path.join(a.outdir, tag)
@@ -98,7 +204,22 @@ def main():
             c["prior"][0], c["psig"][0] = age, sig
     kw = dict(binaries=True)
     fit = ks.JointFit(iso, train, mean_sig=0.002, flat=True, **kw)
-    phi, theta, info = fit.fit(free_theta=iso.ntheta > 0, verbose=a.verbose)
+    tn = [c["name"] for c in train]
+    cand = starts(a.starts, a.base, a.version, a.hold.replace(" ", ""), tn)
+    if a.resume:
+        # Keep the earlier solution unless a start with the clusters moved does better
+        cand = [c for c in starts([a.resume], a.base, a.version, a.hold.replace(" ", ""), tn) if c[0].endswith("/" + tag)]
+        old = json.load(open(f"{a.resume}/{tag}.json"))
+        first = (np.array([cand[0][1][n] for n in tn]), cand[0][2], dict(objective=old["objective"], moved=[], converged=old["converged"][0],
+                                                                        cov=np.load(f"{a.resume}/{tag}.npz")["cov"]))
+        moves = read_moves(a.moves, tag, "_".join([a.base, a.version, a.ages, "full"]) + ("_rawplx" if a.raw_parallax else ""))
+        cand = [("moved " + ",".join(moves), dict(cand[0][1], **moves), cand[0][2])] if moves else []
+        phi, theta, info = best_fit(fit, first, cand, tn, iso.ntheta > 0, True)
+        cand += starts([a.resume], a.base, a.version, a.hold.replace(" ", ""), names)      # for the held-out cluster
+    elif cand:
+        phi, theta, info = best_fit(fit, None if iso.ntheta else fit.fit(free_theta=False), cand, tn, iso.ntheta > 0, True)
+    else:
+        phi, theta, info = fit.fit(free_theta=iso.ntheta > 0, verbose=a.verbose)
     err = np.sqrt(np.diag(info["cov"]))[:len(train) * ks.NPHI].reshape(-1, ks.NPHI)
     rows, arr = [], dict(theta=theta, cov=info["cov"])
 
@@ -115,11 +236,13 @@ def main():
     conv = [info["converged"]]
     for i in hold:
         fh = ks.JointFit(iso, [cl[i]], **kw)
-        ph, _, ih = fh.fit(theta=theta, free_theta=False)
+        first = fh.fit(theta=theta, free_theta=False)
+        # Other starting points: only the cluster's own parameters differ, never the correction
+        ph, _, ih = best_fit(fh, first, [c for c in cand if names[i] in c[1]], [names[i]], False, a.verbose)
         conv.append(ih["converged"])
         add(cl[i], ph[0], np.sqrt(np.diag(ih["cov"])), fh, True)
     np.savez_compressed(fn + ".npz", **arr)
-    res = dict(tag=tag, clusters=rows, converged=conv, moved=info["moved"], objective=info["objective"], seconds=time.time() - t0)
+    res = dict(tag=tag, clusters=rows, converged=conv, moved=info["moved"], objective=info["objective"], tried=info.get("tried", []), seconds=time.time() - t0)
     with open(fn + ".json.tmp", "w") as f:
         json.dump(res, f, default=float)
     os.replace(fn + ".json.tmp", fn + ".json")

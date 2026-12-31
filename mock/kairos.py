@@ -115,15 +115,21 @@ class Isochrones:
         from the BC table.
     min_logage : float
         Youngest log10 age (yr) kept from the grid.
+    color_bands : sequence of int, optional
+        Bands over which the band terms of version B average to zero.  Default all.  Give only the
+        fitted bands if some are left out.
 
     Notes
     -----
+    The band terms of version B can change colors but not the mean magnitude, so that a shift
+    common to all bands has to be a shift in L.
+
     In version B the BC table supplies only the *change* in magnitude caused
     by the shift in Teff and L.  The base magnitudes keep their own color
     tables.
     """
 
-    def __init__(self, grid, bct, version="none", native_mags=True, min_logage=7.95):
+    def __init__(self, grid, bct, version="none", native_mags=True, min_logage=7.95, color_bands=None):
         self.version, self.native = version, native_mags
         self.q = {k: i for i, k in enumerate(grid.quantities)}
         # Double precision, RGB tip and below, and only the ages used here.
@@ -133,6 +139,7 @@ class Isochrones:
                                grid.quantities, None if grid.mags is None else np.array(grid.mags)[ok][:, :, :E_TIP + 1],
                                grid.magnames, dtype=jnp.float64)
         self.nband = len(bct.bands)
+        self.color_bands = np.arange(self.nband) if color_bands is None else np.array(color_bands)
         # Extinction coefficients A_band/A_V, taken at a solar-type star
         self.rext = np.array(-(self.bct(3.76, 4.4, 0.0, 1.0) - self.bct(3.76, 4.4, 0.0, 0.0)))
         self.ntheta = {"none": 0, "A": NCURVE * self.nband, "B": 2 * NCURVE + 6 * self.nband}[version]
@@ -192,12 +199,15 @@ class Isochrones:
         z = mh + v.get("dFeH", 0.0)
         shift = (self.bct.mags(v["logTe"] + dte, v["logL"] + dl, v["logg"] + 4 * dte - dl, z)
                  - self.bct.mags(v["logTe"], v["logL"], v["logg"], z))
-        # Color term: quadratic in log Teff, separately for dwarfs and giants
+        # Color term: quadratic in log Teff, separately for dwarfs and giants.  Its mean over the bands is
+        # removed; the prior then holds the unused mean of the coefficients at zero
         x = (v["logTe"] - 3.72) / 0.1
         g = jax.nn.sigmoid((3.6 - v["logg"]) / 0.15)
         poly = jnp.stack([jnp.ones_like(x), x, x**2], 1)
         f = jnp.concatenate([poly * (1 - g)[:, None], poly * g[:, None]], 1)
-        return m + shift + f @ theta[2 * NCURVE:].reshape(6, self.nband), logw
+        color = theta[2 * NCURVE:].reshape(6, self.nband)
+        color = color - color[:, self.color_bands].mean(1, keepdims=True)
+        return m + shift + f @ color, logw
 
     def prior(self, scale=1.0, amp_scale=1.0):
         """Quadratic penalty on ``theta``: amplitude plus smoothness.
@@ -669,6 +679,65 @@ class JointFit:
             if best is not phi[i] and np.any(best != phi[i]):
                 phi[i], nmoved = best, nmoved + 1
         return phi, nmoved
+
+    def deep_rescan(self, phi, theta, which=None, step=0.1, ntry=4, gain=1.0, verbose=False):
+        """Search each cluster's age again from its measured values, with the correction fixed.
+
+        :meth:`rescan` starts from the current distance, [M/H] and extinction.  If those have
+        drifted together with a wrong age, it cannot find the way back.  Here every trial age
+        starts from the prior centers instead, all parameters are refitted at once, and the
+        best few are refined.
+
+        Parameters
+        ----------
+        phi : ndarray, shape (ncl, NPHI)
+            Current cluster parameters.
+        theta : ndarray, shape (ntheta,)
+            Correction (not changed).
+        which : list of int, optional
+            Clusters to search.  Default all.
+        step : float
+            Spacing of the trial ages (dex).
+        ntry : int
+            Number of solutions to refine per cluster.
+        gain : float
+            Required improvement in the cluster's penalized negative log likelihood.
+        verbose : bool
+            Print the clusters that move.
+
+        Returns
+        -------
+        phi : ndarray, shape (ncl, NPHI)
+            Updated parameters.
+        moved : list of int
+            Clusters with a better solution.  The penalty on the common [M/H] offset is left out
+            here, so a joint refit has to confirm them.
+        """
+        g = self.iso.grid
+        ages = np.arange(float(g.logage[0]) + 0.02, float(g.logage[-1]) - 0.01, step)
+        phi, moved = phi.copy(), []
+        for i in range(len(self.cl)) if which is None else which:
+            f1 = self.single(i)
+            old = f1.objective(phi[i:i + 1], theta, MODEL_FLOOR)
+            trial = []
+            for a in ages:
+                p = np.array(f1.cl[0]["prior"], float)
+                p[0] = a
+                q, _, info = f1.solve(p[None], theta, floors=(0.05, MODEL_FLOOR), free_theta=False, maxiter=12)
+                trial.append((info["objective"], q[0]))
+            trial.sort(key=lambda t: t[0])
+            keep = []
+            for f, q in trial:                                    # the best separate solutions
+                if len(keep) < ntry and all(abs(q[0] - k[0]) > 0.02 for k in keep):
+                    keep.append(q)
+            best = min(((lambda r: (r[2]["objective"], r[0][0]))(f1.solve(q[None], theta, floors=(MODEL_FLOOR,), free_theta=False,
+                                                                          maxiter=60, tol=0.01)) for q in keep), key=lambda t: t[0])
+            if best[0] < old - gain:
+                if verbose:
+                    print("deep search: cluster", i, "log age %.3f -> %.3f, gain %.1f" % (phi[i, 0], best[1][0], old - best[0]), flush=True)
+                phi[i] = best[1]
+                moved.append(i)
+        return phi, moved
 
     def fit(self, phi=None, free_theta=True, theta=None, rounds=4, verbose=False, tight_first=False):
         """Full fit: annealed joint solution, then rescan and refit until stable.
