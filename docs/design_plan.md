@@ -54,7 +54,8 @@ shared form is incomplete.
 It allows for errors in the synthetic spectra or passbands, but a shift common to all bands has to go into ΔlogL. Without this
 rule, δBC reached 0.1-0.3 mag for cool dwarfs, much of it common to all bands. δBC does not carry over to other filters.
 
-- One ΔTeff curve predicts the offsets in *every* band, including bands not used in the fit.
+- One ΔTeff curve predicts the offsets in *every* band, including bands not used in the fit. In practice this did not work (stage 1
+  results, 17 clusters).
 - It can be checked against spectroscopic Teff and eclipsing-binary radii.
 - It assumes the misfit is mostly a temperature or luminosity error. If it is really a color-table error, B will fit
   poorly or push everything into δBC.
@@ -393,6 +394,15 @@ measure. A does better on held-out ages, mostly because B misses the Pleiades wh
 scale: corrected PARSEC and MIST ages still differ by 0.07-0.09 dex, and corrected MIST ages agree less well with the independent
 ages than uncorrected ones. **A stays the main version and B the check.** Two things are needed next: more clusters, so that the
 youngest and oldest are not extrapolated, and a decision on how strongly the independent ages should count.
+
+### Stage 1 results, 17 clusters (2026-12-31)
+Tables are in `stage1/README.md`. A and B, now with color-only band terms, still tie on held-out clusters, and neither fixes the age scale.
+
+**Band tests.** Fitted to Gaia only, B does not reliably predict J, H and Ks. Fitted to Gaia and Ks, with values for J and H interpolated
+between RP and Ks, A predicts them better with PARSEC and B with MIST. Shifts in Teff and L alone do not help in either case. So the
+expected advantage of B, one correction for every filter system, is not seen, and the Teff shifts should not be read as real
+temperature errors. **Recommendation:** keep A as the main version and fit new bands directly. Measured masses and luminosities (section 4) are
+the best way to separate errors in Teff and L from errors in the color tables.
 
 ## 8. Relation to other projects
 - **SEMA:** its T(τ) results change both the BCs and the surface boundary condition that sets RGB Teff. If ΔTeff on the

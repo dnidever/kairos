@@ -20,7 +20,8 @@ import numpy as np
 #: Clusters added 2026-12-31.  Lithium: Alpha Per 75 +- 5 to 90 +- 10 Myr (Galindo-Guil+2022, Barrado+2004,
 #: Stauffer+1999); Blanco 1 114-132 Myr (arXiv 1010.6100, 1409.5137).  Eclipsing binaries: NGC 6811
 #: 1.05 Gyr (1608.03917), NGC 6819 2.38 +- 0.22 Gyr (1601.04069), NGC 6253 3.80-4.25 Gyr (1410.1324),
-#: NGC 188 6.2-6.4 Gyr (0903.3566).  Taken from abstracts and search summaries, not yet checked in full.
+#: NGC 188 6.2 +- 0.2 Gyr (0903.3566).  Compared with the papers 2026-12-31 (partly through summaries of the
+#: full text): see README.md.  Most of the errors in the papers leave out differences between stellar models.
 #: Reddening of the added clusters is 3.1 E(B-V) from the literature.  NGC 2447 has no good source, hence
 #: its wide error; published values for NGC 6253 range from 0.11 to 0.26 in E(B-V).
 CLUSTERS = {
