@@ -17,6 +17,7 @@ import numpy as np
 
 import kairos as ks
 from fit_clusters import residuals
+from options import add_binary_options, binary_kw
 from popjax import BCTable, EEPGrid
 
 
@@ -28,6 +29,7 @@ def main():
     ap.add_argument("cluster", help="cluster name without spaces")
     for k in ("root", "mist", "parsec", "bc", "outdir", "theta"):
         ap.add_argument("--" + k, required=True)
+    add_binary_options(ap)
     a = ap.parse_args()
     fn = os.path.join(a.outdir, f"{a.base}_{a.version}_six_{a.cluster}")
     if os.path.exists(fn + ".json"):
@@ -44,7 +46,7 @@ def main():
         iso.grid = type(g)(np.array(g.logage), g.mh, np.array(g.values), g.quantities, np.array(g.mags)[..., :6],
                            g.magnames[:6], dtype=np.float64)
     theta = np.zeros(0) if a.version == "none" else np.load(f"{a.theta}/{a.base}_{a.version}_free_full.npz")["theta"]
-    fit = ks.JointFit(iso, [c], binaries=True)
+    fit = ks.JointFit(iso, [c], **binary_kw(a))
     phi, _, info = fit.fit(theta=theta, free_theta=False)
     p = phi[0]
     r, eep, chi2 = residuals(iso, c, p, theta)

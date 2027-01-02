@@ -12,6 +12,8 @@ A (magnitude offsets) or B (shifts in Teff and L). The solver is `mock/kairos.py
 | `uncorrected.py`, `run_uncorrected.sbatch` | Uncorrected single-cluster fits, the baseline for held-out clusters |
 | `compare_versions.py` | A against B on held-out clusters, with 17 clusters |
 | `band_test.py`, `run_band.sbatch` | Fit some bands and predict the others: Gaia only (predict J, H, Ks) or Gaia and Ks (`LEFT="3 4"`, predict J and H) |
+| `plot_results.py` | Summary figures of the 17-cluster fits |
+| `options.py` | Options of the binary model, shared by all scripts; the sbatch files pass `--mf-sig 1.0 --q-sig 2.0 --low-q` |
 | `predict_new.py`, `run_predict.sbatch` | Predict new clusters with a finished correction |
 | `plot_clusters.py` | Color-magnitude diagrams of the prepared clusters |
 | `age_profile.py` | How the fit gets worse as one cluster's age is moved, with the correction fixed |
@@ -26,7 +28,80 @@ A (magnitude offsets) or B (shifts in Teff and L). The solver is `mock/kairos.py
 - **Independent ages** are in `prepare_clusters.py`. Some errors were set by judgment (see the check below).
   Eclipsing-binary ages depend on stellar models; the lithium ages do not depend on the turnoff.
 
-## 17 clusters (2026-12-31)
+## 17 clusters with faint companions (2027-01-01, current results)
+The sections further down counted companions below 0.46 of the primary's mass as single stars, which bent the mass scale
+(`../masses/README.md`). Here all fits, the uncorrected baseline and the band tests use a new binary model: companions down to 0.18
+of the primary's mass, and a free mass-function slope and mass-ratio slope for each cluster. Measured binary masses are not fitted, so they
+remain an independent check.
+
+- All 80 fits converged. Each had at least two starting points. Of 136 new age searches, 5 found a better solution (by 1-4 in ln L), and
+  the three full fits concerned were refitted.
+- Cost: about 1,400 core-hours.
+
+**Held-out clusters.** Gain and age error as defined below. The baseline is refitted with the same binary model, so gains are relative to a
+different baseline than in the older tables.
+
+| Grid | Version | Gain | Age error (11) | Age error without Pleiades and Hyades (9) |
+|---|---|---|---|---|
+| PARSEC | none | - | 0.102 | 0.063 |
+| PARSEC | A | +0.55 | 0.075 | 0.078 |
+| PARSEC | B | +0.52 | 0.059 | 0.061 |
+| MIST | none | - | 0.083 | 0.079 |
+| MIST | A | +1.65 | 0.065 | 0.064 |
+| MIST | B | +1.58 | 0.068 | 0.062 |
+
+**Ages (Gyr), all 17 clusters fitted, no independent ages used** ("none": each cluster fitted alone)
+
+| | Independent | PARSEC none | A | B | MIST none | A | B |
+|---|---|---|---|---|---|---|---|
+| Alpha Per | 0.079 | 0.107 | 0.073 | 0.077 | 0.065 | 0.057 | 0.057 |
+| Blanco 1 | 0.120 | 0.105 | 0.101 | 0.103 | 0.077 | 0.091 | 0.085 |
+| Pleiades | 0.126 | 0.336 | 0.107 | 0.118 | 0.085 | 0.098 | 0.090 |
+| NGC 2516 | - | 0.371 | 0.109 | 0.135 | 0.081 | 0.091 | 0.088 |
+| NGC 3532 | - | 0.493 | 0.403 | 0.403 | 0.385 | 0.300 | 0.291 |
+| Praesepe | - | 0.972 | 0.717 | 0.729 | 0.780 | 0.580 | 0.547 |
+| Hyades | 0.676 | 0.901 | 0.761 | 0.773 | 0.730 | 0.618 | 0.594 |
+| NGC 2447 | - | 0.790 | 0.719 | 0.758 | 0.623 | 0.554 | 0.570 |
+| NGC 6811 | 1.047 | 1.073 | 1.161 | 1.174 | 0.855 | 0.873 | 0.859 |
+| NGC 752 | 1.611 | 1.841 | 1.838 | 1.900 | 1.470 | 1.365 | 1.426 |
+| IC 4651 | - | 2.127 | 2.171 | 2.247 | 1.603 | 1.691 | 1.696 |
+| NGC 2420 | - | 2.450 | 2.804 | 2.810 | 2.404 | 2.270 | 2.269 |
+| Ruprecht 147 | 2.570 | 3.797 | 2.999 | 3.034 | 3.540 | 2.452 | 2.422 |
+| NGC 6819 | 2.382 | 2.825 | 3.112 | 3.137 | 2.481 | 2.563 | 2.545 |
+| M67 | 3.758 | 3.786 | 4.489 | 4.460 | 4.394 | 4.390 | 4.284 |
+| NGC 6253 | 4.018 | 3.695 | 4.594 | 4.602 | 3.680 | 3.948 | 3.947 |
+| NGC 188 | 6.310 | 6.790 | 7.674 | 7.750 | 6.966 | 6.839 | 6.835 |
+
+- **A predicts held-out clusters slightly better:** A minus B is +0.032 +- 0.016 (PARSEC) and +0.074 +- 0.023 (MIST), 12 of 17 clusters each.
+  With all clusters fitted, A's objective is lower by 198 and 217, but it has more free curves.
+- **Ages do not separate A and B.** With PARSEC, A is worse mostly because it puts the held-out NGC 6253 at 6.5 Gyr instead of about 4.
+- **The age scale is still not fixed.** PARSEC ages are older than MIST ages by 0.085 (A) and 0.107 dex (B) on average (none: 0.138).
+  M67 stays near 4.3-4.5 Gyr. Alpha Per moves away from its lithium age with MIST (0.086 to 0.057 Gyr with A).
+- **Gains are still close to zero or slightly negative** for NGC 2420, NGC 6819, NGC 6253 and NGC 188 (at most +0.2).
+- **Corrections are smaller:** their prior penalty falls by 52-68%.
+- **Masses of nearby binaries (not fitted)** are in `../masses/README.md`: clearly better than with the old corrections, but binaries of
+  0.7-1.0 Msun in total are still 8-11% too heavy, of which 5-9% is already there without a correction.
+- Figures: `figures/`, drawn by `plot_results.py`.
+
+**Band tests.** Gain per star over no correction for the bands that were not fitted; in brackets, clusters that improve.
+"J, H, Ks" is predicted from fits to G, BP, RP; "J, H" from fits to G, BP, RP, Ks. Each fit had two
+starting points; the second was better by more than 0.2 only for PARSEC A with J and H (by 2.8, at the iteration limit), and is used there.
+
+| Version | PARSEC J, H, Ks | MIST J, H, Ks | PARSEC J, H | MIST J, H |
+|---|---|---|---|---|
+| A, no correction in the predicted bands | -0.12 (6) | +0.02 (6) | -1.45 (0) | -0.51 (2) |
+| A, interpolated | - | - | +0.10 (12) | +0.43 (15) |
+| B, no color terms in the predicted bands | -0.28 (5) | -2.04 (0) | -1.96 (1) | +0.12 (11) |
+| B, interpolated | - | - | -0.29 (2) | +0.49 (15) |
+| B, shifts in Teff and L only | -0.05 (10) | -0.73 (1) | not run | not run |
+| A, fitted to all six bands | +0.88 (17) | +2.75 (16) | +0.27 (16) | +1.00 (17) |
+| B, fitted to all six bands | +0.80 (14) | +2.66 (15) | +0.23 (13) | +0.94 (15) |
+
+- **Neither version predicts bands outside the fitted wavelength range.** B still fails for cool dwarfs with MIST.
+- **Inside the range, interpolation works** for A with both grids, and for B only with MIST.
+- Fitting a band directly is always clearly better, so new bands should be fitted.
+
+## 17 clusters, old binary model (2026-12-31, replaced by the section above)
 - **Added:** Alpha Per, Blanco 1, NGC 2516, NGC 3532, NGC 2447, NGC 6811, IC 4651, NGC 2420, NGC 6819, NGC 6253 and NGC 188, so that
   the youngest and oldest of the first six are no longer extrapolated. At most 800 stars per cluster are used, drawn at random.
 - **Wrong ages:** the first fits left some clusters at wrong ages, mostly without a correction (Hyades at 0.077 Gyr with MIST). The age
@@ -101,7 +176,7 @@ Some papers were read only in part or through summaries.
 - **Reddening:** the papers give a higher E(B-V) for NGC 6819 (0.16 against 0.14) and a lower one for NGC 6253 (0.11 against 0.19),
   both within about 1.3 of the errors used. NGC 2447 and NGC 2516 still have no checked source.
 
-## Band test
+## Band test, old binary model (replaced)
 Can the corrections predict bands that were not fitted? The first test fitted G, BP and RP of all 17 clusters and predicted J, H and Ks
 of the same clusters. Gain is in log likelihood per star over no correction, averaged over the clusters; in brackets, the
 number of clusters that improve.
@@ -137,7 +212,7 @@ also tried with values interpolated in log wavelength between RP and Ks. Each fi
 - Interpolated A makes Blanco 1 and the Pleiades worse with MIST (-1.4 and -1.2), from J of the cool dwarfs (-63 mmag).
 - The best PARSEC fit with Teff and L only did not fully converge. Cost: 215 core-hours.
 
-## Results, six clusters (2026-12-31)
+## Results, six clusters, old binary model (2026-12-31)
 All 92 fits converged. Each was started from 4-8 earlier solutions and the best was kept, because single starts can stop at a
 poorer solution. In 21 of 92 fits the best start still beat the second best by more than 2 in the objective, so some may not be at
 the true best solution; most of the worst cases are version B with PARSEC. Cost: 101 core-hours for the first pass, 294 for the refits.

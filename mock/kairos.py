@@ -33,12 +33,17 @@ jax.config.update("jax_enable_x64", True)
 
 # popjax EEP layout up to the RGB tip: MS 0-199, SGB 200-279, RGB 280-480
 E_TO, E_RGB, E_TIP = 200, 280, 480
-NPHI = 6
+# Parameters per cluster: log age, distance modulus, [M/H], A_V, logit member fraction, logit binary fraction, and the
+# change of the mass-function slope from Kroupa (positive: fewer low-mass stars), and the slope of the mass-ratio
+# distribution of binaries (0: flat; positive: more equal-mass pairs)
+NPHI = 8
 # Unresolved binaries with a flat mass-ratio distribution: mass ratios of the
 # model curves and the width of the interval each one stands for.  Ratios below
 # 0.45 shift a star by less than 0.03 mag and are counted as single.
 QBIN = np.array([0.55, 0.70, 0.81, 0.90, 0.97])
 WBIN = np.array([0.18, 0.13, 0.10, 0.08, 0.06])
+# Further ratios for the option ``low_q``, so that fainter companions are not counted as single stars
+QLOW, WLOW = np.array([0.25, 0.39]), np.array([0.14, 0.14])
 TAUBIN = 0.05                                  # gray scatter (mag) that fills the gaps between the curves
 LOGM_RANGE = (np.log10(0.35), np.log10(2.5))   # range of the lower-MS spline (log10 Msun)
 NF, NG = 7, 9                                  # spline sizes: lower MS, turnoff to RGB tip
@@ -246,7 +251,7 @@ class Isochrones:
         return jnp.asarray(out / scale**2)
 
 
-def add_binaries(mags, logm, logw, fbin):
+def add_binaries(mags, logm, logw, fbin, gamma=0.0, qs=(QBIN, WBIN)):
     """Isochrone curves for single stars and for binaries of several mass ratios.
 
     Parameters
@@ -258,7 +263,11 @@ def add_binaries(mags, logm, logw, fbin):
     logw : jax.Array, shape (K,)
         log relative star numbers.
     fbin : float
-        Fraction of systems that are binaries of any mass ratio.
+        Fraction of systems that are binaries of any mass ratio (for a flat distribution).
+    gamma : float
+        Slope of the mass-ratio distribution, q**gamma.  It moves binaries between the curves and keeps their total.
+    qs : tuple of ndarray
+        Mass ratios of the curves and the interval each one stands for.
 
     Returns
     -------
@@ -272,8 +281,10 @@ def add_binaries(mags, logm, logw, fbin):
         m2 = jax.vmap(lambda y: jnp.interp(logm + jnp.log10(q), logm, y), 1, 1)(mags)
         return -2.5 / np.log(10) * jnp.logaddexp(-0.4 * np.log(10) * mags, -0.4 * np.log(10) * m2)
 
-    m = jnp.concatenate([mags[None], jax.vmap(curve)(jnp.asarray(QBIN))])
-    w = jnp.concatenate([jnp.array([1.0 - WBIN.sum() * fbin]), fbin * jnp.asarray(WBIN)])
+    q, wq = (jnp.asarray(a) for a in qs)
+    m = jnp.concatenate([mags[None], jax.vmap(curve)(q)])
+    t = wq * (q / 0.8) ** gamma
+    w = jnp.concatenate([jnp.array([1.0 - wq.sum() * fbin]), fbin * wq.sum() * t / t.sum()])
     return m, logw + jnp.log(w)[:, None]
 
 
@@ -392,9 +403,25 @@ class JointFit:
         [M/H], with the same width (dex per rms spread of [M/H]).
     binaries : bool, optional
         Include unresolved binaries in the model.
+    mf_sig : float, optional
+        Prior width of each cluster's mass-function slope about the Kroupa slope.  The default holds it fixed.  Clusters
+        lose low-mass stars, and with a fixed slope the correction bends the mass scale to fit the star counts.
+    q_sig : float, optional
+        Prior width of each cluster's slope of the mass-ratio distribution.  The default holds it flat.  The place of
+        the binaries in the color-magnitude diagram depends on the mass-luminosity relation, so a wrong fixed
+        distribution bends the mass scale.
+    low_q : bool, optional
+        Also include companions of 0.18-0.46 times the primary's mass.
+    extra : callable, optional
+        Other data that depend on the correction alone.  Called with theta, it returns its penalty
+        (negative log likelihood), gradient and second derivatives.
     """
 
-    def __init__(self, iso, clusters, prior_scale=1.0, amp_scale=1.0, mean_sig=None, flat=False, binaries=False):
+    def __init__(self, iso, clusters, prior_scale=1.0, amp_scale=1.0, mean_sig=None, flat=False, binaries=False, extra=None, mf_sig=1e-3, q_sig=1e-3, low_q=False):
+        self.extra = extra
+        self.qs = (np.append(QLOW, QBIN), np.append(WLOW, WBIN)) if low_q else (QBIN, WBIN)
+        # Clusters are prepared with six parameters; the two slopes are added here
+        clusters = [dict(c, prior=np.append(c["prior"][:6], [0.0, 0.0]), psig=np.append(c["psig"][:6], [mf_sig, q_sig])) for c in clusters]
         self.iso, self.cl, self.mean_sig, self.binaries = iso, clusters, mean_sig, binaries
         self.flat = flat
         self.nmax = max(len(c["x"]) for c in clusters)
@@ -406,9 +433,10 @@ class JointFit:
     def _z(self, par, maglim):
         """Apparent magnitudes and segment weights for par = (phi, theta)."""
         m, lw = self.iso(par[0], par[2], par[NPHI:])
+        logm = self.iso.grid(par[0], par[2])[:, self.iso.q["logMini"]]
+        lw = lw + par[6] * np.log(10.0) * logm               # slope of the mass function; normalized in segment_logw
         if self.binaries:
-            logm = self.iso.grid(par[0], par[2])[:, self.iso.q["logMini"]]
-            m, lw = add_binaries(m, logm, lw, jax.nn.sigmoid(par[5]))
+            m, lw = add_binaries(m, logm, lw, jax.nn.sigmoid(par[5]), par[7], self.qs)
         else:
             m, lw = m[None], lw[None]
         m = m + par[1] + par[3] * jnp.asarray(self.iso.rext)
@@ -474,15 +502,21 @@ class JointFit:
     def clip(self, phi):
         """Keep phi inside the grid (log age and [M/H]) and the logit finite."""
         g = self.iso.grid
-        lo = [float(g.logage[0]) + 0.01, -5, float(max(g.mh[0], -1.5)), -0.5, -3, -4]
-        hi = [float(g.logage[-1]) - 0.005, 25, float(g.mh[-1]) - 0.005, 3, 7, 3]
+        phi = np.asarray(phi, float)
+        if phi.shape[-1] < NPHI:                              # from a fit without the two slopes
+            phi = np.concatenate([phi, np.zeros(phi.shape[:-1] + (NPHI - phi.shape[-1],))], -1)
+        lo = [float(g.logage[0]) + 0.01, -5, float(max(g.mh[0], -1.5)), -0.5, -3, -4, -4, -6]
+        hi = [float(g.logage[-1]) - 0.005, 25, float(g.mh[-1]) - 0.005, 3, 7, 3, 4, 10]
         return np.clip(phi, lo, hi)
 
     def objective(self, phi, theta, floor):
         """Penalized negative log likelihood of all clusters."""
+        phi = np.array([self.clip(p) for p in phi])
         f = 0.5 * theta @ self.P @ theta
         if self.mean_sig:
             f += self.mh_penalty(phi)[0]
+        if self.extra:
+            f += self.extra(theta)[0]
         for c, p in zip(self.cl, phi):
             f -= float(self._ln(np.concatenate([p, theta]), *self._data(c, floor)))
             f += 0.5 * np.sum(((p - c["prior"]) / c["psig"]) ** 2)
@@ -566,6 +600,7 @@ class JointFit:
             ``objective``, ``cov`` (inverse of the score-based curvature of all
             parameters, phi first) and ``converged``.
         """
+        phi = np.array([self.clip(p) for p in phi])
         nc, nt = len(self.cl), len(theta)
         ntot = nc * NPHI + (nt if free_theta else 0)
         for floor in floors:
@@ -591,6 +626,11 @@ class JointFit:
                     H[it_, it_] += self.P
                     F[it_, it_] += self.P
                     g[it_] += self.P @ theta
+                    if self.extra:
+                        _, ge, he = self.extra(theta)
+                        g[it_] += ge
+                        for M in (H, F):
+                            M[it_, it_] += he
                 if self.mean_sig:
                     k = np.arange(nc) * NPHI + 2
                     _, gm, hm = self.mh_penalty(phi)
@@ -622,7 +662,7 @@ class JointFit:
     def single(self, i):
         """A one-cluster view of this fit that shares the compiled functions."""
         f = copy.copy(self)
-        f.cl, f.mean_sig = [self.cl[i]], None
+        f.cl, f.mean_sig, f.extra = [self.cl[i]], None, None
         return f
 
     def rescan(self, phi, theta, ntry=3, gain=1.0):
@@ -652,7 +692,7 @@ class JointFit:
         """
         g = self.iso.grid
         ages = np.arange(float(g.logage[0]) + 0.05, float(g.logage[-1]) - 0.01, 0.04)
-        phi, nmoved = phi.copy(), 0
+        phi, nmoved = np.array([self.clip(p) for p in phi]), 0
         for i in range(len(self.cl)):
             f1 = self.single(i)
             if self.mean_sig:
@@ -715,7 +755,7 @@ class JointFit:
         """
         g = self.iso.grid
         ages = np.arange(float(g.logage[0]) + 0.02, float(g.logage[-1]) - 0.01, step)
-        phi, moved = phi.copy(), []
+        phi, moved = np.array([self.clip(p) for p in phi]), []
         for i in range(len(self.cl)) if which is None else which:
             f1 = self.single(i)
             old = f1.objective(phi[i:i + 1], theta, MODEL_FLOOR)
@@ -771,7 +811,7 @@ class JointFit:
         phi = self.start(theta) if phi is None else phi
         if tight_first:
             tight = copy.copy(self)
-            tight.cl = [dict(c, psig=c["psig"] * np.array([1, 0.1, 0.1, 0.1, 1, 1])) for c in self.cl]
+            tight.cl = [dict(c, psig=c["psig"] * np.array([1, 0.1, 0.1, 0.1, 1, 1, 1, 1])) for c in self.cl]
             phi, theta, _ = tight.solve(phi, theta, free_theta=free_theta, verbose=verbose)
             phi, _ = tight.rescan(phi, theta)
             phi, theta, _ = tight.solve(phi, theta, floors=(MODEL_FLOOR,), free_theta=free_theta, verbose=verbose)

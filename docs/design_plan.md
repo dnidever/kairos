@@ -229,6 +229,21 @@ another mass on the same isochrone. Stars with measured masses can.
 - **Conflict to settle:** B keeps the initial masses and ages of the base model. A luminosity change at fixed mass also implies
   different lifetimes, which B ignores.
 
+**Result (2027-01-01, `masses/README.md`):** the stage 1 corrections gave masses 4-9% too high at 0.35-0.85 Msun. The cause was that
+companions below 0.46 of the primary's mass were counted as single stars. Including them, and freeing the mass-function and mass-ratio
+slopes of each cluster, brings the median error to 0-3% and improves the cluster fits. Stage 1 was redone with this binary model. Stars of about 0.35-0.5 Msun
+stay 8-11% too heavy, mostly because of the uncorrected isochrones.
+Masses above 0.85 Msun are not tested yet.
+
+### Possible version C: tune the stellar models themselves (idea, 2026-12-31)
+Instead of correcting finished isochrones, vary the uncertain inputs of the models and fit a few of them to all clusters at once.
+- **Inputs to vary:** mixing length, convective overshoot, helium, atomic diffusion, the surface boundary condition, and spots or
+  magnetic inflation for cool dwarfs. MIST is built with the public MESA code, so this is possible in principle.
+- **Method:** run small grids to see how each input shifts the isochrones, then fit the input values with priors.
+- **Advantage over A and B:** lifetimes change consistently, so it could help with the ages.
+- **Limits:** some inputs mimic each other, it needs much more computing, and it cannot fix errors in the color tables, so small color
+  terms are still needed. Measured masses and luminosities would help tell the inputs apart.
+
 ## 5. Fitting method
 - **Structure:** shared parameters in an outer loop, per-cluster parameters in an inner loop. Each cluster's
   contribution can run in parallel.
@@ -395,7 +410,12 @@ scale: corrected PARSEC and MIST ages still differ by 0.07-0.09 dex, and correct
 ages than uncorrected ones. **A stays the main version and B the check.** Two things are needed next: more clusters, so that the
 youngest and oldest are not extrapolated, and a decision on how strongly the independent ages should count.
 
-### Stage 1 results, 17 clusters (2026-12-31)
+### Stage 1 results, 17 clusters with faint companions (2027-01-01, current)
+Tables and figures are in `stage1/`. The conclusions of the older fits below hold with the new binary model. A predicts held-out clusters
+slightly better than B (by 0.03 in ln L per star with PARSEC and 0.07 with MIST). Ages do not separate them, and neither fixes the age
+scale: PARSEC ages stay 0.09-0.11 dex older than MIST ages. Neither predicts bands outside the fitted range. **Recommendation:** keep A as the main version.
+
+### Stage 1 results, 17 clusters, old binary model (2026-12-31)
 Tables are in `stage1/README.md`. A and B, now with color-only band terms, still tie on held-out clusters, and neither fixes the age scale.
 
 **Band tests.** Fitted to Gaia only, B does not reliably predict J, H and Ks. Fitted to Gaia and Ks, with values for J and H interpolated

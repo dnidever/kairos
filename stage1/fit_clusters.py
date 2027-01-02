@@ -22,6 +22,7 @@ import time
 import numpy as np
 
 import kairos as ks
+from options import add_binary_options, binary_kw
 from popjax import BCTable, EEPGrid
 from prepare_clusters import CLUSTERS, MISSING
 
@@ -116,7 +117,7 @@ def best_fit(fit, first, cand, names, free_theta, verbose=False):
     best, tried = first, [] if first is None else [("scratch", first[2]["objective"])]
     for label, p, t in cand:
         phi, theta = fit.clip(np.array([p[n] for n in names])), t if free_theta else first[1]
-        kw = dict(floors=(ks.MODEL_FLOOR,), free_theta=free_theta, tol=0.01, maxiter=60)
+        kw = dict(floors=(ks.MODEL_FLOOR,), free_theta=free_theta, tol=0.01, maxiter=60, verbose=verbose)
         phi, theta, info = fit.solve(phi, theta, **kw)
         for _ in range(3):
             q, n = fit.rescan(phi, theta)
@@ -174,6 +175,9 @@ def main():
     ap.add_argument("--starts", nargs="+", default=[], help="directories of finished fits to use as starting points")
     ap.add_argument("--resume", help="directory with an earlier run of this same fit, to be improved with --moves")
     ap.add_argument("--moves", help="directory with better cluster solutions from deep_scan.py")
+    ap.add_argument("--masses", help="table of binaries with measured masses, to be fitted too (see masses/binary_term.py)")
+    ap.add_argument("--mass-weight", type=float, default=1.0, help="weight of the binary masses (above 1 only for tests)")
+    add_binary_options(ap)
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
     t0 = time.time()
@@ -202,8 +206,13 @@ def main():
         if age and (a.ages == "all" or a.ages == kind):
             c["prior"], c["psig"] = c["prior"].copy(), c["psig"].copy()
             c["prior"][0], c["psig"][0] = age, sig
-    kw = dict(binaries=True)
-    fit = ks.JointFit(iso, train, mean_sig=0.002, flat=True, **kw)
+    kw = binary_kw(a)
+    extra = None
+    if a.masses and iso.ntheta:
+        from binary_term import BinaryMasses
+
+        extra = BinaryMasses(iso, a.masses, weight=a.mass_weight)
+    fit = ks.JointFit(iso, train, mean_sig=0.002, flat=True, extra=extra, **kw)
     tn = [c["name"] for c in train]
     cand = starts(a.starts, a.base, a.version, a.hold.replace(" ", ""), tn)
     if a.resume:
@@ -248,9 +257,9 @@ def main():
     os.replace(fn + ".json.tmp", fn + ".json")
     print("wrote", tag, f"{res['seconds']:.0f} s", conv)
     for r in rows:
-        print("%-13s%s age %.3f +- %.3f  mu %.3f (%+.3f)  [M/H] %+.3f (%+.3f)  A_V %.3f  member %.3f  binary %.2f  lnL/star %.3f" % (
+        print("%-13s%s age %.3f +- %.3f  mu %.3f (%+.3f)  [M/H] %+.3f (%+.3f)  A_V %.3f  member %.3f  binary %.2f  MF %+.2f  q %+.2f  lnL/star %.3f" % (
             r["name"], "*" if r["held"] else " ", r["phi"][0], r["err"][0], r["phi"][1], r["phi"][1] - r["prior"][1], r["phi"][2],
-            r["phi"][2] - r["prior"][2], r["phi"][3], 1 / (1 + np.exp(-r["phi"][4])), 1 / (1 + np.exp(-r["phi"][5])), r["lnl_star"]))
+            r["phi"][2] - r["prior"][2], r["phi"][3], 1 / (1 + np.exp(-r["phi"][4])), 1 / (1 + np.exp(-r["phi"][5])), r["phi"][6], r["phi"][7], r["lnl_star"]))
 
 
 if __name__ == "__main__":

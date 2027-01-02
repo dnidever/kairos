@@ -40,6 +40,8 @@ import os
 
 import numpy as np
 
+from options import add_binary_options, binary_kw
+
 WIDE = 100.0                         # error (mag) given to a band that is left out
 BANDS = ("G", "BP", "RP", "J", "H", "Ks")
 LAM = (0.64, 0.51, 0.78, 1.24, 1.66, 2.16)   # approximate wavelengths (micron), used only for Aint
@@ -194,7 +196,7 @@ def joint(a):
     v, color = a.label[0], a.label != "Bphys"
     cl, iso = load(a, v, fitted(a.left))
     names = [c["name"] for c in cl]
-    fit = ks.JointFit(iso, [leave_out(c, a.left) for c in cl], mean_sig=0.002, flat=True, binaries=True)
+    fit = ks.JointFit(iso, [leave_out(c, a.left) for c in cl], mean_sig=0.002, flat=True, **binary_kw(a))
     if not color:
         i = np.arange(2 * ks.NCURVE, iso.ntheta)
         fit.P[i, i] = 1e10                                                   # holds the color terms at zero
@@ -246,13 +248,13 @@ def score(a):
                 w = np.log(LAM[k] / LAM[2]) / np.log(LAM[5] / LAM[2])
                 t[k] = (1 - w) * t[2] + w * t[5]
     g, use = leave_out(c, a.left), fitted(a.left)
-    fit = ks.JointFit(iso, [g], binaries=True)
+    fit = ks.JointFit(iso, [g], **binary_kw(a))
     kw = dict(floors=(ks.MODEL_FLOOR,), free_theta=False, tol=0.01, maxiter=60)
     phi = fit.solve(fit.clip(phi[None]), theta, **kw)[0]
     phi = fit.deep_rescan(phi, theta, verbose=True)[0]
     # ln p(left-out bands | fitted bands): six-band likelihood minus that of the fit.  Constants are the same for all labels
     n2 = int((c["sig"][:, a.left] < 5).any(1).sum())
-    ln = ks.JointFit(iso, [c], binaries=True).raw_lnl(phi, theta) - fit.raw_lnl(phi, theta)
+    ln = ks.JointFit(iso, [c], **binary_kw(a)).raw_lnl(phi, theta) - fit.raw_lnl(phi, theta)
     # Color residuals at the closest point of the single-star curve, found from the fitted bands alone
     p = phi[0]
     m = np.array(iso(p[0], p[2], theta)[0]) + p[1] + p[3] * iso.rext
@@ -328,6 +330,7 @@ def main():
     for k in ("root", "mist", "parsec", "bc", "fits", "none", "gaia", "outdir"):
         ap.add_argument("--" + k)
     ap.add_argument("--left", type=int, nargs="+", default=[3, 4, 5], help="bands left out of the fits")
+    add_binary_options(ap)
     a = ap.parse_args()
     if a.mode == "table":
         return table(a.outdir, a.left)

@@ -13,6 +13,7 @@ import os
 import numpy as np
 
 import kairos as ks
+from options import add_binary_options, binary_kw
 from popjax import BCTable, EEPGrid
 from prepare_clusters import CLUSTERS
 
@@ -25,6 +26,7 @@ def main():
     ap.add_argument("--raw-parallax", action="store_true")
     for k in ("root", "mist", "parsec", "bc", "fits", "outdir"):
         ap.add_argument("--" + k, required=True)
+    add_binary_options(ap)
     a = ap.parse_args()
     tag = "_".join([a.base, a.version, a.ages, a.hold]) + ("_rawplx" if a.raw_parallax else "")
     fn = f"{a.outdir}/{tag}_{a.cluster}.json"
@@ -47,7 +49,7 @@ def main():
         g = iso.grid
         iso.grid = type(g)(np.array(g.logage), g.mh, np.array(g.values), g.quantities, np.array(g.mags)[..., :6],
                            g.magnames[:6], dtype=np.float64)
-    f = ks.JointFit(iso, [c], binaries=True)
+    f = ks.JointFit(iso, [c], **binary_kw(a))
     old = f.objective(phi[None], theta, ks.MODEL_FLOOR)
     new, moved = f.deep_rescan(phi[None], theta, verbose=True)
     out = dict(tag=tag, name=n, held=a.cluster == a.hold, old=phi.tolist(), phi=new[0].tolist(),

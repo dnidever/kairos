@@ -13,6 +13,7 @@ import json
 import numpy as np
 
 import kairos as ks
+from options import add_binary_options, binary_kw
 from popjax import BCTable, EEPGrid
 from prepare_clusters import CLUSTERS
 
@@ -24,6 +25,7 @@ def main():
         ap.add_argument(k)
     for k in ("root", "mist", "parsec", "bc", "outdir"):
         ap.add_argument("--" + k, required=True)
+    add_binary_options(ap)
     a = ap.parse_args()
     tag = "_".join([a.base, a.version, a.ages, a.hold])
     res = {c["name"]: c for c in json.load(open(f"{a.outdir}/{tag}.json"))["clusters"]}
@@ -44,7 +46,7 @@ def main():
             p, s = c["prior"].copy(), c["psig"].copy()
             p[0], s[0] = x, 1e-4
             p[2], s[2] = phi[2], 0.005                       # the joint fit ties [M/H] together
-            j = ks.JointFit(iso, [dict(c, prior=p, psig=s)], binaries=True)
+            j = ks.JointFit(iso, [dict(c, prior=p, psig=s)], **binary_kw(a))
             q = phi.copy()
             q[0] = x
             f.append(j.solve(q[None], theta, floors=(ks.MODEL_FLOOR,), free_theta=False, maxiter=15)[2]["objective"])

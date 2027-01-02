@@ -52,16 +52,18 @@ def test_model(a):
         iso = ks.Isochrones(g, bct, ver)
         assert np.allclose(iso(9.5, 0.03, np.zeros(iso.ntheta))[0], m0, atol=1e-10)
         th = rng.normal(0, 0.003, iso.ntheta)
-        phi = np.array([9.5, 10.0, 0.03, 0.2, 2.0, -0.6])
+        phi = np.array([9.5, 10.0, 0.03, 0.2, 2.0, -0.6, 0.4, 0.7])
         m = np.array(iso(phi[0], phi[2], th)[0]) + phi[1] + phi[3] * iso.rext
         k = rng.integers(60, 450, 200)
         c = dict(x=m[k] + rng.normal(0, 0.02, (200, 4)), sig=np.full((200, 4), 0.02), maglim=19.5, lnbkg=-5.0,
-                 prior=phi, psig=np.ones(6), w=0.4)
+                 prior=phi, psig=np.ones(ks.NPHI), w=0.4)
         fit = ks.JointFit(iso, [c], binaries=ver == "A")
         d = fit._data(c, 0.0)
         par = np.concatenate([phi, th])
         gr = np.array(fit._eval(par, *d)[1])
-        for i in list(range(6)) + list(rng.integers(6, len(par), 6)):
+        # Parameters of fits without the two slopes get zeros, for one cluster or several
+        assert fit.clip(phi[:6]).shape == (ks.NPHI,) and fit.clip(np.tile(phi[:6], (3, 1))).shape == (3, ks.NPHI)
+        for i in list(range(ks.NPHI)) + list(rng.integers(ks.NPHI, len(par), 6)):
             h = np.zeros(len(par)); h[i] = 1e-5
             num = (float(fit._ln(par + h, *d)) - float(fit._ln(par - h, *d))) / 2e-5
             assert abs(num - gr[i]) < 1e-3 * max(1, abs(num)), (ver, i, num, gr[i])
